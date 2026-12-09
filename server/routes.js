@@ -1,6 +1,6 @@
 // server/routes.js — bütün API marşrutları (tək Vercel funksiyası: api/router.js)
 import crypto from 'crypto';
-import { admin, loadAll, getDoc, send, readBody, HttpError, bad, forbidden, notFound, nowISO, newId } from './lib.js';
+import { admin, loadAll, getDoc, send, readBody, HttpError, bad, forbidden, notFound, nowISO, newId, projectId } from './lib.js';
 import {
   config, invalidateConfig, employees, invalidateEmployees, actorFromReq, has, isHr, seesAll, canSeeEmployee, assertCanSee, isApprover,
   balanceFor, evaluate, notify, audit, createOrderForRequest, nextOrderNumber, hrEmployeeIds, roleEmployeeIds, fullName, today, taxRulesFor, ACTIVE_REQ, empCtx,
@@ -46,7 +46,16 @@ const requireRole = (a, ...roles) => { if (!has(a, ...roles)) throw forbidden();
 const pub = (e) => e && ({ id: e.id, firstName: e.firstName, lastName: e.lastName, patronymic: e.patronymic, positionId: e.positionId, orgUnitId: e.orgUnitId, lineManagerId: e.lineManagerId, status: e.status, email: e.email });
 
 // ---------- sessiya / bootstrap ----------
-r('GET', '/health', async () => ({ ok: true, today: today() }), { public: true });
+r('GET', '/health', async () => {
+  const env = Object.fromEntries(['FIREBASE_SERVICE_ACCOUNT', 'GROQ_API_KEY', 'CHATBOT_PASSWORD', 'CHATBOT_TOKEN_SECRET', 'CRON_SECRET'].map((k) => [k, !!process.env[k]]));
+  const out = { ok: true, today: today(), env, firebase: null };
+  try {
+    const { db } = admin(); out.firebase = { projectId: projectId(), expectedProjectId: 'vacationscheduluer' };
+    const s = await db.collection('settings').doc('vacation').get(); out.firebase.firestore = s.exists ? 'ok' : 'qoşuldu, amma seed data yoxdur';
+    if (projectId() !== 'vacationscheduluer') { out.ok = false; out.firebase.error = 'Service account başqa layihəyə aiddir'; }
+  } catch (e) { out.ok = false; out.firebase = { error: e.message }; }
+  return out;
+}, { public: true });
 
 r('GET', '/me', async ({ actor }) => {
   const cfg = await config(); const { list, map } = await employees();

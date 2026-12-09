@@ -1,6 +1,6 @@
 // server/domain.js — domen məntiqi: kontekst, scope, balans, əmrlər, bildirişlər, audit
 import crypto from 'crypto';
-import { admin, loadAll, getDoc, HttpError, forbidden, notFound, bad, nowISO, newId } from './lib.js';
+import { admin, loadAll, getDoc, HttpError, forbidden, notFound, bad, nowISO, newId, projectId } from './lib.js';
 import { makeCalendar, SEED_CALENDARS } from '../shared/calendar.js';
 import { computeBalance, toConsumers, planCoverage, workYearsFor } from '../shared/balance.js';
 import { evaluateRequest, DEFAULT_SETTINGS } from '../shared/rules.js';
@@ -63,8 +63,15 @@ export async function actorFromReq(req) {
   const h = req.headers.authorization || req.headers.Authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
   if (!token) throw new HttpError(401, 'Giriş tələb olunur');
+  const { auth } = admin(); // konfiqurasiya xətası olduqda öz mesajı ilə (500) qayıdır
   let decoded;
-  try { decoded = await admin().auth.verifyIdToken(token); } catch (e) { throw new HttpError(401, 'Sessiya etibarsızdır, yenidən daxil olun'); }
+  try { decoded = await auth.verifyIdToken(token); } catch (e) {
+    const code = e.code || e.errorInfo?.code || '';
+    console.error('verifyIdToken', code, e.message);
+    if (/aud|project/i.test(e.message || '')) throw new HttpError(401, `Sessiya etibarsızdır: serverdəki service account başqa Firebase layihəsinə aiddir (${projectId()}). Vercel-də FIREBASE_SERVICE_ACCOUNT "vacationscheduluer" layihəsinin açarı olmalıdır.`);
+    if (/expired/i.test(code + e.message)) throw new HttpError(401, 'Sessiyanın vaxtı bitib, yenidən daxil olun');
+    throw new HttpError(401, `Sessiya etibarsızdır (${code || e.message}). Yenidən daxil olun.`);
+  }
   const user = await getDoc('users', decoded.uid);
   if (!user || user.disabled) throw forbidden('Bu istifadəçi sistemdə qeydiyyatda deyil. HR Admin ilə əlaqə saxlayın.');
   const { map } = await employees();
